@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>Wave Shooter</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body {
+      margin: 0;
+      font-family: "Arial", sans-serif;
+      background: radial-gradient(circle at center, #1a3a5c 0%, #0d2a4d 100%);
+      color: #f7f1d1;
+      text-align: center;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      margin: 0 auto;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #0d2a4d 0%, #1a3a5c 100%);
+      box-shadow: 0 0 30px rgba(247, 241, 209, 0.3);
+    }
+    h1 {
+      margin: 10px 0;
+      text-shadow: 0 0 10px rgba(247, 241, 209, 0.5);
+    }
+    .hud {
+      margin: 10px;
+      font-size: 18px;
+      text-shadow: 0 0 5px rgba(0,0,0,0.5);
+    }
+    .btn {
+      padding: 12px 20px;
+      margin: 8px;
+      border: none;
+      border-radius: 25px;
+      font-weight: bold;
+      cursor: pointer;
+      background: linear-gradient(145deg, #1f3c70, #2a4f87);
+      color: #f7f1d1;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+      transition: all 0.3s ease;
+    }
+    .btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+    }
+    .correct {
+      background: linear-gradient(145deg, #4ade80, #22c55e) !important;
+      color: #000;
+      animation: pulse 0.5s ease-in-out;
+    }
+    .wrong {
+      background: linear-gradient(145deg, #f87171, #ef4444) !important;
+      color: #000;
+      animation: shake 0.5s ease-in-out;
+    }
+    .start-screen {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(0, 0, 0, 0.8);
+      padding: 30px;
+      border-radius: 15px;
+      box-shadow: 0 0 30px rgba(247, 241, 209, 0.5);
+    }
+    .game-over-screen {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(139, 0, 255, 0.9);
+      padding: 30px;
+      border-radius: 15px;
+      box-shadow: 0 0 30px rgba(139, 0, 255, 0.8);
+    }
+    @keyframes pulse {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.1); }
+      100% { transform: scale(1); }
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-5px); }
+      75% { transform: translateX(5px); }
+    }
+  </style>
+</head>
+<body>
+  <h1>🌊 Wave Shooter 🎯</h1>
+  <canvas id="gameCanvas" width="600" height="700"></canvas>
+  <div class="hud">
+    <span>Score: <span id="score">0</span></span> |
+    <span>Lives: <span id="lives">5</span></span> |
+    <span>Wave: <span id="waveCount">1</span></span>
+  </div>
+  <div id="controls"></div>
+  <div id="gameScreen"></div>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const GUN_X = W / 2;
+    const GUN_Y = H - 80;
+
+    let score = 0, lives = 5, f = 10;
+    let currentEnemy = null;
+    let answered = false;
+    let totalDefeated = 0;
+    let waves = [];
+    let gameStarted = false;
+    let gameEnded = false;
+    let animTime = 0;
+
+    const enemyTypes = [
+      { color: "#ff3333", size: 30, speed: 1.5, points: 50, emoji: "💀" },
+      { color: "#8b00ff", size: 25, speed: 2, points: 75, emoji: "👹" },
+      { color: "#ff6600", size: 35, speed: 1, points: 100, emoji: "😈" },
+      { color: "#cc0000", size: 28, speed: 1.8, points: 60, emoji: "🔥" }
+    ];
+
+    function startGame() {
+      gameStarted = true;
+      gameEnded = false;
+      score = 0;
+      lives = 5;
+      f = 10;
+      totalDefeated = 0;
+      waves = [];
+      answered = false;
+      document.getElementById("gameScreen").innerHTML = "";
+      updateHUD();
+      newEnemy();
+      gameLoop();
+    }
+
+    function newEnemy() {
+      answered = false;
+      const vList = [100, 150, 200, 300, 250];
+      const v = vList[Math.floor(Math.random() * vList.length)];
+      const lambda = Math.round(v / f);
+      
+      const startSide = Math.random();
+      let x, y, targetX, targetY;
+      
+      if (startSide < 0.5) {
+        x = -50;
+        y = Math.random() * (H / 3) + 50;
+      } else {
+        x = W + 50;
+        y = Math.random() * (H / 3) + 50;
+      }
+      
+      targetX = Math.random() * (W - 200) + 100;
+      targetY = Math.random() * (H / 3) + 100;
+      
+      const type = enemyTypes[Math.floor(Math.random() * enemyTypes.length)];
+      
+      currentEnemy = { 
+        x, y, 
+        targetX, targetY,
+        v, lambda, 
+        alive: true, 
+        ...type,
+        angle: 0,
+        movePhase: 0,
+        isMoving: true
+      };
+
+      updateHUD();
+      makeChoices(lambda);
+    }
+
+    function makeChoices(correct) {
+      const container = document.getElementById("controls");
+      container.innerHTML = "";
+      let choices = [correct];
+      while (choices.length < 3) {
+        let wrong = correct + (Math.floor(Math.random() * 7) - 3) * 5;
+        if (wrong <= 0 || choices.includes(wrong)) continue;
+        choices.push(wrong);
+      }
+      choices.sort(() => Math.random() - 0.5);
+      for (let val of choices) {
+        const btn = document.createElement("button");
+        btn.textContent = "λ = " + val + " m";
+        btn.className = "btn";
+        btn.onclick = () => checkAnswer(val, correct, btn);
+        container.appendChild(btn);
+      }
+    }
+
+    function checkAnswer(val, correct, btn) {
+      if (answered) return;
+      answered = true;
+      
+      const buttons = document.querySelectorAll('.btn');
+      buttons.forEach(b => {
+        if (b.textContent.includes(correct + "")) {
+          b.classList.add("correct");
+        } else if (b === btn && val !== correct) {
+          b.classList.add("wrong");
+        }
+      });
+
+      if (val === correct) {
+        score += currentEnemy.points;
+        totalDefeated++;
+        currentEnemy.isMoving = false;
+        fireWave();
+        setTimeout(() => {
+          if (totalDefeated % 5 === 0) {
+            const fs = [10, 15, 20, 25, 30];
+            f = fs[Math.floor(totalDefeated / 5) % fs.length] || 10;
+          }
+          if (currentEnemy && !currentEnemy.alive) {
+            newEnemy();
+          }
+        }, 1500);
+      } else {
+        score -= 15;
+        lives -= 1;
+        if (lives <= 0) {
+          gameOver();
+          return;
+        }
+        setTimeout(() => newEnemy(), 2000);
+      }
+      updateHUD();
+    }
+
+    function fireWave() {
+      if (!currentEnemy) return;
+      const dx = currentEnemy.x - GUN_X;
+      const dy = currentEnemy.y - GUN_Y;
+      const angle = Math.atan2(dy, dx);
+      waves.push({
+        x: GUN_X,
+        y: GUN_Y,
+        angle: angle,
+        speed: 6,
+        phase: 0,
+        trail: []
+      });
+    }
+
+    function updateHUD() {
+      document.getElementById("score").textContent = score;
+      document.getElementById("lives").textContent = lives;
+      document.getElementById("waveCount").textContent = Math.floor(totalDefeated / 5) + 1;
+    }
+
+    function gameOver() {
+      gameEnded = true;
+      gameStarted = false;
+      const gameScreen = document.getElementById("gameScreen");
+      gameScreen.innerHTML = `
+        <div class="game-over-screen">
+          <h2>💀 Game Over! 💀</h2>
+          <p>Final Score: ${score}</p>
+          <p>Enemies Defeated: ${totalDefeated}</p>
+          <button class="btn" onclick="startGame()">Play Again</button>
+        </div>
+      `;
+    }
+
+    function showStartScreen() {
+      const gameScreen = document.getElementById("gameScreen");
+      gameScreen.innerHTML = `
+        <div class="start-screen">
+          <h2>🌊 Wave Physics Shooter 🎯</h2>
+          <p>คำนวณความยาวคลื่น (λ) จากความถี่ (f) และความเร็วคลื่น (v)</p>
+          <p>สูตร: λ = v / f</p>
+          <p>เลือกคำตอบที่ถูกต้องเพื่อยิงคลื่นทำลายศัตรู!</p>
+          <button class="btn" onclick="startGame()">เริ่มเกม</button>
+        </div>
+      `;
+    }
+
+    function gameLoop() {
+      if (!gameStarted || gameEnded) return;
+      
+      animTime += 0.016;
+      ctx.clearRect(0, 0, W, H);
+
+      // อัปเดตและวาดศัตรู
+      if (currentEnemy && currentEnemy.alive) {
+        updateEnemy();
+        drawEnemy();
+      }
+
+      // อัปเดตและวาดคลื่น
+      for (let i = waves.length - 1; i >= 0; i--) {
+        updateWave(waves[i]);
+        drawWave(waves[i]);
+        
+        if (waves[i].x < -50 || waves[i].x > W + 50 || 
+            waves[i].y < -50 || waves[i].y > H + 50) {
+          waves.splice(i, 1);
+        }
+      }
+
+      // ตรวจสอบการชน
+      checkCollisions();
+
+      // วาดปืน
+      drawGun();
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    function updateEnemy() {
+      if (!currentEnemy || !currentEnemy.isMoving) return;
+      
+      const dx = currentEnemy.targetX - currentEnemy.x;
+      const dy = currentEnemy.targetY - currentEnemy.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      
+      if (distance > 5) {
+        currentEnemy.x += (dx / distance) * currentEnemy.speed;
+        currentEnemy.y += (dy / distance) * currentEnemy.speed;
+      }
+      
+      currentEnemy.angle += 0.05;
+    }
+
+    function drawEnemy() {
+      if (!currentEnemy || !currentEnemy.alive) return;
+      
+      // อัพเดทตำแหน่ง
+      if (currentEnemy.isMoving) {
+        const dx = currentEnemy.targetX - currentEnemy.x;
+        const dy = currentEnemy.targetY - currentEnemy.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        
+        if (dist > 5) {
+          currentEnemy.x += (dx / dist) * currentEnemy.speed;
+          currentEnemy.y += (dy / dist) * currentEnemy.speed;
+        } else {
+          currentEnemy.isMoving = false;
+        }
+      }
+      
+      // การเคลื่อนไหวแบบลอยๆ
+      currentEnemy.movePhase += 0.1;
+      const bobY = Math.sin(currentEnemy.movePhase) * 3;
+      const bobX = Math.cos(currentEnemy.movePhase * 0.7) * 2;
+      
+      const drawX = currentEnemy.x + bobX;
+      const drawY = currentEnemy.y + bobY;
+
+      // เงาศัตรู
+      ctx.fillStyle = "rgba(0,0,0,0.3)";
+      ctx.beginPath();
+      ctx.arc(drawX + 2, drawY + currentEnemy.size + 10, currentEnemy.size * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // ร่างกายศัตรู - แบบไซไฟ
+      const enemyGrad = ctx.createRadialGradient(drawX, drawY, 0, drawX, drawY, currentEnemy.size);
+      enemyGrad.addColorStop(0, currentEnemy.color);
+      enemyGrad.addColorStop(0.7, currentEnemy.color + "aa");
+      enemyGrad.addColorStop(1, currentEnemy.color + "44");
+      ctx.fillStyle = enemyGrad;
+      ctx.beginPath();
+      ctx.arc(drawX, drawY, currentEnemy.size, 0, Math.PI * 2);
+      ctx.fill();
+
+      // วงแสงรอบตัว
+      ctx.strokeStyle = currentEnemy.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(drawX, drawY, currentEnemy.size + 5 + Math.sin(animTime * 0.15) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // ดวงตาแสดงออกโหดๆ
+      ctx.fillStyle = "#ff0000";
+      ctx.beginPath();
+      ctx.arc(drawX - 8, drawY - 5, 6, 0, Math.PI * 2);
+      ctx.arc(drawX + 8, drawY - 5, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // แมดิการาสีดำดุดัน
+      ctx.fillStyle = "#000";
+      ctx.beginPath();
+      ctx.arc(drawX - 8, drawY - 5, 3, 0, Math.PI * 2);
+      ctx.arc(drawX + 8, drawY - 5, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // คิ้วขมวด
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(drawX - 15, drawY - 12);
+      ctx.lineTo(drawX - 5, drawY - 8);
+      ctx.moveTo(drawX + 5, drawY - 8);
+      ctx.lineTo(drawX + 15, drawY - 12);
+      ctx.stroke();
+
+      // ปากบู๊ดบึ้ง
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(drawX, drawY + 8, 8, Math.PI * 0.2, Math.PI * 0.8);
+      ctx.stroke();
+
+      // แสดง emoji
+      ctx.font = `${currentEnemy.size}px Arial`;
+      ctx.textAlign = "center";
+      ctx.fillText(currentEnemy.emoji, drawX, drawY - currentEnemy.size - 45);
+
+      // แสดงค่า v บนศัตรู
+      ctx.fillStyle = "#ff6600";
+      ctx.font = "bold 14px Arial";
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 3;
+      ctx.textAlign = "center";
+      ctx.strokeText("v=" + currentEnemy.v + " m/s", drawX, drawY + currentEnemy.size + 25);
+      ctx.fillText("v=" + currentEnemy.v + " m/s", drawX, drawY + currentEnemy.size + 25);
+    }
+
+    function updateWave(wave) {
+      wave.x += Math.cos(wave.angle) * wave.speed;
+      wave.y += Math.sin(wave.angle) * wave.speed;
+      wave.phase += 0.3;
+      
+      // เก็บ trail
+      wave.trail.push({ x: wave.x, y: wave.y });
+      if (wave.trail.length > 10) {
+        wave.trail.shift();
+      }
+    }
+
+    function drawWave(wave) {
+      // วาด trail
+      ctx.strokeStyle = "#4ade80";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let i = 0; i < wave.trail.length - 1; i++) {
+        const alpha = (i + 1) / wave.trail.length;
+        ctx.globalAlpha = alpha * 0.7;
+        if (i === 0) {
+          ctx.moveTo(wave.trail[i].x, wave.trail[i].y);
+        } else {
+          ctx.lineTo(wave.trail[i].x, wave.trail[i].y);
+        }
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // วาดหัวคลื่น
+      ctx.beginPath();
+      ctx.arc(wave.x, wave.y, 8, 0, Math.PI * 2);
+      ctx.fillStyle = "#22c55e";
+      ctx.fill();
+      
+      // วาดรูปคลื่น
+      const waveLength = 30;
+      const amplitude = 8;
+      ctx.strokeStyle = "#4ade80";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = -20; i <= 20; i++) {
+        const x = wave.x + Math.cos(wave.angle + Math.PI/2) * i;
+        const y = wave.y + Math.sin(wave.angle + Math.PI/2) * i;
+        const waveOffset = Math.sin((i + wave.phase) * 0.3) * amplitude;
+        const finalX = x + Math.cos(wave.angle) * waveOffset;
+        const finalY = y + Math.sin(wave.angle) * waveOffset;
+        
+        if (i === -20) {
+          ctx.moveTo(finalX, finalY);
+        } else {
+          ctx.lineTo(finalX, finalY);
+        }
+      }
+      ctx.stroke();
+    }
+
+    function drawGun() {
+      if (!currentEnemy) return;
+      const dx = currentEnemy.x - GUN_X;
+      const dy = currentEnemy.y - GUN_Y;
+      const angle = Math.atan2(dy, dx);
+
+      // เงาปืน
+      ctx.fillStyle = "rgba(0,0,0,0.3)";
+      ctx.beginPath();
+      ctx.arc(GUN_X + 3, GUN_Y + 3, 25, 0, Math.PI * 2);
+      ctx.fill();
+
+      // ฐานปืนแบบไซไฟ
+      const gradient = ctx.createRadialGradient(GUN_X, GUN_Y, 0, GUN_X, GUN_Y, 25);
+      gradient.addColorStop(0, "#00f5ff");
+      gradient.addColorStop(0.7, "#0080ff");
+      gradient.addColorStop(1, "#003d82");
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(GUN_X, GUN_Y, 25, 0, Math.PI * 2);
+      ctx.fill();
+
+      // วงแสงรอบฐาน
+      ctx.strokeStyle = "#00f5ff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(GUN_X, GUN_Y, 30 + Math.sin(animTime * 0.1) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // ลำกล้องแบบไซไฟ
+      ctx.save();
+      ctx.translate(GUN_X, GUN_Y);
+      ctx.rotate(angle);
+      
+      // ท่อปืนหลัก
+      const gunGrad = ctx.createLinearGradient(0, -8, 0, 8);
+      gunGrad.addColorStop(0, "#666");
+      gunGrad.addColorStop(0.5, "#999");
+      gunGrad.addColorStop(1, "#444");
+      ctx.fillStyle = gunGrad;
+      ctx.fillRect(0, -8, 40, 16);
+      
+      // แสงที่ปลายกระบอง
+      ctx.fillStyle = "#00f5ff";
+      ctx.beginPath();
+      ctx.arc(40, 0, 3, 0, Math.PI * 2);
+      ctx.fill();
+      
+      ctx.restore();
+
+      // หน้าจอเรดาร์
+      ctx.fillStyle = "rgba(0, 245, 255, 0.2)";
+      ctx.beginPath();
+      ctx.arc(GUN_X, GUN_Y, 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // แสดงค่า f บนปืน
+      ctx.fillStyle = "#00f5ff";
+      ctx.font = "bold 14px Arial";
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 3;
+      ctx.textAlign = "center";
+      ctx.strokeText("f=" + f + " Hz", GUN_X, GUN_Y - 45);
+      ctx.fillText("f=" + f + " Hz", GUN_X, GUN_Y - 45);
+    }
+
+    function checkCollisions() {
+      if (!currentEnemy || !currentEnemy.alive) return;
+      
+      for (let i = waves.length - 1; i >= 0; i--) {
+        const wave = waves[i];
+        const dx = wave.x - currentEnemy.x;
+        const dy = wave.y - currentEnemy.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        
+        if (distance < currentEnemy.size) {
+          // ชน!
+          currentEnemy.alive = false;
+          waves.splice(i, 1);
+          
+          // เอฟเฟกต์การระเบิด
+          createExplosion(currentEnemy.x, currentEnemy.y);
+          break;
+        }
+      }
+    }
+
+    function createExplosion(x, y) {
+      // เอฟเฟกต์ระเบิดง่ายๆ
+      for (let i = 0; i < 10; i++) {
+        setTimeout(() => {
+          ctx.beginPath();
+          ctx.arc(x + (Math.random() - 0.5) * 60, 
+                  y + (Math.random() - 0.5) * 60, 
+                  Math.random() * 5 + 2, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, ${Math.random() * 100 + 100}, 0, ${Math.random()})`;
+          ctx.fill();
+        }, i * 20);
+      }
+    }
+
+    // เริ่มต้นเกม
+    showStartScreen();
+    updateHUD();
+  </script>
+</body>
+</html>
